@@ -1,0 +1,11 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 部署产物：docker save 导出的镜像 tar（72MB），不该入库
+*.tar
+*.tar.gz
+.env

@@ -1,0 +1,24 @@
+fastapi>=0.115
+uvicorn>=0.32
+pydantic>=2.9
+openai>=1.55
+PyMySQL>=1.1
+python-dotenv>=1.0
+
+# LLM 编排（LangChain + LangGraph）
+langchain-core>=1.5,<2
+langchain-openai>=1.5,<2
+langgraph>=1.2,<2
+
+# 记一笔的拍照识别 / 语音记账
+# python-multipart 是**硬依赖**：装了 FastAPI 的 File/Form 路由就必须有它，
+# 少了它 uvicorn 起不来（连 /health 和 /api/ai/chat 一起死），不是「识别功能不可用」那种降级
+python-multipart>=0.0.9
+# 腾讯云 SDK 的两个分包（拍照识别改走 DeepSeek 看图后只剩语音 ASR；
+# 装单体包会拖进一堆用不到的接口）
+tencentcloud-sdk-python-common>=3.1.177
+tencentcloud-sdk-python-asr>=3.1.177
+
+# dev / tests
+pytest>=8
+httpx>=0.27   # FastAPI TestClient 依赖
