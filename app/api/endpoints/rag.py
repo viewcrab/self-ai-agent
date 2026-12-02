@@ -148,9 +148,13 @@ async def reindex_images():
 
 
 @router.post("/images/reindex-captions")
-async def reindex_captions():
-    """用 Qwen2.5-VL 为所有历史图片重新生成描述并写入 Milvus。"""
-    return images.reindex_captions()
+async def reindex_captions(recreate: Annotated[bool, Query()] = False):
+    """用 DeepSeek 看图重新生成所有图片描述并写入 Milvus。
+
+    `?recreate=true`：先删除旧 image_captions 集合再重建（旧 CLIP 512 维数据
+    与当前文本模型不兼容时用一次；documents / image_vectors 不受影响）。
+    """
+    return images.reindex_captions(recreate=recreate)
 
 
 @router.get("/images")

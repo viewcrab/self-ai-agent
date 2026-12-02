@@ -131,6 +131,21 @@ def ensure_image_collection(client) -> None:
     logger.info("[rag] 已创建集合 %s（dim=%s）", config.RAG_IMAGE_COLLECTION, dim)
 
 
+def drop_caption_collection(client) -> bool:
+    """删除描述集合（旧 CLIP 512 维数据无法迁移，只能按新文本模型重建）。
+
+    只删 image_captions：documents 与 image_vectors 保持不动。
+    """
+    if not client.has_collection(config.RAG_CAPTION_COLLECTION):
+        return False
+    client.drop_collection(config.RAG_CAPTION_COLLECTION)
+    logger.warning(
+        "[rag] 已删除旧描述集合 %s（将按当前文本模型重建）",
+        config.RAG_CAPTION_COLLECTION,
+    )
+    return True
+
+
 def _collection_vector_dim(client, name: str) -> int | None:
     """读取已存在集合的向量维度（读不到时返回 None，不做拦截）。"""
     try:
@@ -158,9 +173,9 @@ def ensure_caption_collection(client) -> None:
         actual = _collection_vector_dim(client, config.RAG_CAPTION_COLLECTION)
         if actual is not None and actual != dim:
             raise RagError(
-                f"描述向量集合 {config.RAG_CAPTION_COLLECTION} 是旧模型"
-                f"（dim={actual}）建立的，与当前文本模型（dim={dim}）不兼容；"
-                "请删除该集合（或删除 milvus_demo.db）后重新执行 reindex-captions",
+                f"描述向量集合 {config.RAG_CAPTION_COLLECTION} 是旧 CLIP 模型"
+                f"（dim={actual}）建立的，当前描述向量使用文本模型（dim={dim}）；"
+                "调用 POST /images/reindex-captions?recreate=true 可删除旧集合并重建",
                 500,
             )
         client.load_collection(config.RAG_CAPTION_COLLECTION)

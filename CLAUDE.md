@@ -209,7 +209,7 @@
     | id 查询 | `POST /images/search` | 精确查询图片记录 |
     | 以图搜图 | `POST /images/search-by-image` | CLIP 向量相似度；score 按 0.5 基线归一化；兼容旧 dHash（hash/threshold） |
     | 文字搜图 | `POST /images/search-by-text` | **检索 DeepSeek 生成的图片描述**（文本 embedding，与 documents 同模型）；0.2→0%、0.8→100%，默认丢弃 <0.3 的命中 |
-    | 重建 | `POST /images/reindex`、`/images/reindex-captions` | 重建 CLIP 向量 / 用 DeepSeek 看图重新生成描述 |
+    | 重建 | `POST /images/reindex`、`/images/reindex-captions` | 重建 CLIP 向量 / 用 DeepSeek 重新生成描述（`?recreate=true` 先删旧描述集合再建） |
     | 列表 / 文件 | `GET /images?limit=`、`GET /images/{id}/file` | 最近入库 / 读取原图 |
     | 状态 | `GET /rag/health` | 文档分块数量、模型与维度 |
   
@@ -221,7 +221,7 @@
     - 文字搜图 = **搜描述**：query 与 DeepSeek 描述走同一文本模型（与 documents 共用），
       检索 `image_captions`；以图搜图仍走 CLIP（`image_vectors`）
     - 从 learnai 迁移的旧 `image_captions` 是 CLIP 512 维，与新文本模型维度不兼容：
-      代码会给出明确提示，删除该集合后重跑 `reindex-captions` 即可
+      调用一次 `POST /images/reindex-captions?recreate=true` 自动删除旧集合并重建
     - `main.py` 的 lifespan 启动时会给历史图片回填 dHash（Pillow 不可用则跳过）
     - 这条线路由**不要求 X-User-*** 转发头（沿用 learnai 的开放设计），与 AI/账单链路的鉴权相互独立
   

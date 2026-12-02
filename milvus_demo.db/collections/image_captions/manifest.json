@@ -1,6 +1,6 @@
 {
-  "active_wal_number": 11,
-  "current_seq": 16,
+  "active_wal_number": 12,
+  "current_seq": 14,
   "index_specs": {
     "vector": {
       "build_params": {},
@@ -14,13 +14,12 @@
   "partitions": {
     "_default": {
       "data_files": [
-        "data/data_000008_000016.parquet"
+        "data/data_000003_000013.parquet",
+        "data/data_000014_000014.parquet"
       ],
       "delta_files": [
-        "delta/delta_000009_000009.parquet",
-        "delta/delta_000011_000011.parquet",
-        "delta/delta_000013_000013.parquet",
-        "delta/delta_000015_000015.parquet"
+        "delta/delta_000006_000006.parquet",
+        "delta/delta_000009_000009.parquet"
       ]
     }
   },

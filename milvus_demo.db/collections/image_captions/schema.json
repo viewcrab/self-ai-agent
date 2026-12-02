@@ -41,7 +41,7 @@
     {
       "auto_id": false,
       "default_value": null,
-      "dim": 512,
+      "dim": 384,
       "dtype": "float_vector",
       "element_type": null,
       "is_primary": false,

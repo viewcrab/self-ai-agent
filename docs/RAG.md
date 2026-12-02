@@ -57,7 +57,7 @@ app/services/rag/
 | POST | `/images/search-by-image` | multipart：`file`（或旧接口的 `hash`/`threshold`）、可选 `top_k`/`min_cosine` | CLIP 以图搜图；`score` 按 0.5 基线归一化 |
 | POST | `/images/search-by-text` | JSON：`{"query": "...", "top_k": 10, "min_cosine": 0.3}` | **文字搜描述**：query 与 DeepSeek 描述走同一文本模型，检索 `image_captions` |
 | POST | `/images/reindex` | 无 | 重建所有图片的 CLIP 向量 |
-| POST | `/images/reindex-captions` | 无 | 用 DeepSeek 看图重新生成所有图片描述 |
+| POST | `/images/reindex-captions` | 可选 `?recreate=true` | 用 DeepSeek 看图重新生成所有图片描述；`recreate` 先删除旧描述集合再重建 |
 | GET | `/images?limit=20` | `limit`（1~100） | 最近入库图片 |
 | GET | `/images/{id}/file` | — | 读取原图（路径允许带 `/`） |
 
@@ -79,8 +79,8 @@ phash / caption / created_at`；上传响应额外含 `replaced`、失败时的 
 
 ⚠️ 迁移旧库的注意点：旧 `image_captions` 集合存的是 CLIP 文本向量（512 维），现在描述向量
 改用与 `documents` 相同的文本模型（默认 384 维）——**直接复用旧库会在描述写入 / 检索时提示维度不兼容**。
-删除 `image_captions` 集合（或整个 `milvus_demo.db`）后重新入库 / 执行 `POST /images/reindex-captions`
-即可；`image_vectors`（CLIP 以图搜图）不受影响。
+执行一次 `POST /images/reindex-captions?recreate=true` 即可：先删除旧的 `image_captions` 集合，
+再按新维度重建并为所有图片重新生成描述；`documents` 与 `image_vectors`（CLIP 以图搜图）不受影响。
 
 ## 依赖与降级
 

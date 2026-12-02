@@ -28,7 +28,7 @@ AI 账单统计助手（**LangChain + LangGraph** 编排 DeepSeek 工具循环 +
 - `POST /search`：JSON `{"query": "...", "top_k": 5}`
 - `POST /images`：上传图片并绑定 id（同 id 替换；文件进 `uploaded_images/`，元数据进 `images.db`）
 - `POST /images/search` / `search-by-image` / `search-by-text`：按 id / 以图搜图 / 文字搜描述（检索 DeepSeek 生成的图片描述）
-- `POST /images/reindex` / `reindex-captions`：重建 CLIP 向量 / 用 DeepSeek 看图重新生成描述
+- `POST /images/reindex` / `reindex-captions`：重建 CLIP 向量 / 用 DeepSeek 看图重新生成描述（旧 CLIP 512 维描述集合迁移用 `?recreate=true`）
 - `GET /images?limit=20`、`GET /images/{id}/file`、`GET /rag/health`
 
 错误体是 `{"error": ...}`（400 入参 / 404 图片不存在 / 413 文件过大 / 500 内部失败 / 503 依赖未安装）。

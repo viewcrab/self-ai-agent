@@ -584,8 +584,13 @@ def reindex_images() -> dict:
     }
 
 
-def reindex_captions() -> dict:
-    """为所有历史图片用 DeepSeek 看图重新生成描述并写入 Milvus 描述集合。"""
+def reindex_captions(recreate: bool = False) -> dict:
+    """为所有历史图片用 DeepSeek 看图重新生成描述并写入 Milvus 描述集合。
+
+    :param recreate: 先删除旧的 image_captions 集合再重建 —— 旧集合是 CLIP 时代
+        的 512 维数据，与当前文本模型（384 维）不兼容，迁移时用它一次即可。
+        documents / image_vectors 不受影响。
+    """
     conn = _image_conn()
     try:
         rows = conn.execute("SELECT id, filename FROM images").fetchall()
@@ -593,6 +598,7 @@ def reindex_captions() -> dict:
         conn.close()
 
     client = milvus.get_client()
+    recreated = milvus.drop_caption_collection(client) if recreate else False
     try:
         milvus.ensure_caption_collection(client)
     except Exception as error:  # noqa: BLE001
@@ -629,6 +635,7 @@ def reindex_captions() -> dict:
         "errors": errors[:5],
         "collection": config.RAG_CAPTION_COLLECTION,
         "model": config.RAG_CAPTION_MODEL,
+        "recreated": recreated,
     }
 
 
