@@ -20,12 +20,28 @@ AI 账单统计助手（**LangChain + LangGraph** 编排 DeepSeek 工具循环 +
 - `POST /aiapi/bill/parse-image|parse-voice`：记一笔的拍照 / 语音识别（multipart，10/min 限流）。
 - `GET /health`：健康检查 `{"status":"ok"}`。
 
+## RAG 知识库（自 learnai 合并）
+
+文档上传/检索与图片向量搜索，托管在本地 Milvus Lite（`milvus_demo.db`）。路径与 learnai 一致，教程前端可直接复用。
+
+- `POST /upload`：PDF / DOCX / TXT → 512 字符切分 → 向量化写入 `documents` 集合（`replace=false` 保留同名旧分块）
+- `POST /search`：JSON `{"query": "...", "top_k": 5}`
+- `POST /images`：上传图片并绑定 id（同 id 替换；文件进 `uploaded_images/`，元数据进 `images.db`）
+- `POST /images/search` / `search-by-image` / `search-by-text`：按 id / 以图搜图 / 文字搜描述（检索 DeepSeek 生成的图片描述）
+- `POST /images/reindex` / `reindex-captions`：重建 CLIP 向量 / 用 DeepSeek 看图重新生成描述
+- `GET /images?limit=20`、`GET /images/{id}/file`、`GET /rag/health`
+
+错误体是 `{"error": ...}`（400 入参 / 404 图片不存在 / 413 文件过大 / 500 内部失败 / 503 依赖未安装）。
+RAG 依赖（pymilvus / sentence-transformers / torch 等）全部懒加载：不装不影响 AI 对话与账单识别启动，
+只让对应接口返回 503。配置见 `app/config.py` 的 `RAG_*` 段。
+
 错误：401 缺用户头/密钥无效、403 用户被禁用、429 限流（10/min/用户）、空消息 → 200「消息不能为空」。
 
 ## 启动
 
 ```bash
-cd aiapi
+cd ai-agent
+python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt
 # 开发（--reload 自动重启）
 .venv/Scripts/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
@@ -40,7 +56,7 @@ cd aiapi
 ## 测试
 
 ```bash
-.venv/Scripts/python -m pytest -q   # 39 passed
+.venv/Scripts/python -m pytest -q   # 全量测试（含 RAG 入参契约，不依赖 Milvus / 向量模型）
 ```
 
 

@@ -13,7 +13,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from ..core.exceptions import BillParseError
+from ..core.exceptions import BillParseError, RagError
 
 # ==================== AI 对话（原 modules/ai/dto.py） ====================
 
@@ -128,3 +128,72 @@ def parse_now(raw: str | None) -> int | None:
     if value <= 0:
         raise BillParseError("now 必须是秒级时间戳")
     return value
+
+
+# ==================== RAG（文档检索 / 图片知识库，自 learnai/app.py 合并） ====================
+# 入参保持 learnai 的宽松解析：字段可能是数字、数字字符串或空串，
+# 校验失败一律 400 + `{"error": ...}`（由 RagError 处理器统一输出）。
+
+
+class SearchPayload(BaseModel):
+    """POST /search 请求体。"""
+
+    query: str = ""
+    top_k: int | str | None = 5
+
+
+class ImageTextSearchPayload(BaseModel):
+    """POST /images/search-by-text 请求体。"""
+
+    query: str = ""
+    top_k: int | str | None = 10
+    min_cosine: float | str | None = None
+
+
+class ImageIdPayload(BaseModel):
+    """POST /images/search 请求体（也兼容 ?id=xxx 查询参数）。"""
+
+    id: str | None = None
+
+
+def parse_top_k(value, default: int) -> int:
+    """top_k：整数，范围 [1, 50]；非法值 400（文案沿用 learnai）。"""
+    if value is None or value == "":
+        return default
+    try:
+        top_k = int(value)
+    except (TypeError, ValueError):
+        raise RagError("top_k 必须是整数", 400) from None
+    return max(1, min(top_k, 50))
+
+
+def parse_min_cosine(value, default: float) -> float:
+    """min_cosine：数字，范围 [-1, 1]；非法值 400。"""
+    if value is None or value == "":
+        return default
+    try:
+        min_cosine = float(value)
+    except (TypeError, ValueError):
+        raise RagError("min_cosine 必须是数字", 400) from None
+    return max(-1.0, min(1.0, min_cosine))
+
+
+def parse_threshold(value, default: int) -> int:
+    """dHash 汉明距离阈值；非法值 400。"""
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise RagError("threshold 必须是整数", 400) from None
+
+
+def parse_limit(value, default: int) -> int:
+    """列表条数：整数，范围 [1, 100]；非法值 400。"""
+    if value is None or value == "":
+        return default
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        raise RagError("limit 必须是整数", 400) from None
+    return max(1, min(limit, 100))

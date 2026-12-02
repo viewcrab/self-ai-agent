@@ -54,3 +54,49 @@ TENCENT_ASR_ENGINE = _get("TENCENT_ASR_ENGINE", "16k_zh")
 BILL_LLM_FALLBACK = _get("BILL_LLM_FALLBACK", "1") not in ("0", "false", "False", "")
 # 图片：拍照识别必须过模型（没有第二条路），置 0 = 该接口 503。
 BILL_VISION_ENABLED = _get("BILL_VISION_ENABLED", "1") not in ("0", "false", "False", "")
+
+# ==================== RAG（自 learnai/app.py 合并） ====================
+# 文档知识库（PDF/Word/TXT → 切分 → 向量化 → Milvus Lite）+ 图片知识库
+# （SQLite 元数据 + CLIP 向量 + Qwen2.5-VL 描述）。全部懒加载：缺依赖只在
+# 调用对应接口时报错，不影响 AI 对话与账单识别两条主链路启动。
+
+# ---- 向量库（Milvus Lite，本地文件）----
+# 数据文件默认落在 ai-agent/ 根目录，与 learnai 项目的相对布局一致
+RAG_DB_PATH = _get("RAG_DB_PATH", str(BASE_DIR / "milvus_demo.db"))
+RAG_DOC_COLLECTION = _get("RAG_DOC_COLLECTION", "documents")
+
+# ---- 文档向量化 ----
+RAG_EMBED_MODEL = _get("RAG_EMBED_MODEL", "paraphrase-multilingual-MiniLM-L12-v2")
+RAG_CHUNK_SIZE = int(_get("RAG_CHUNK_SIZE", "512"))       # 每段固定字符数
+RAG_CHUNK_OVERLAP = int(_get("RAG_CHUNK_OVERLAP", "0"))   # 相邻段重叠字符数，0=严格固定切分
+RAG_INSERT_BATCH = int(_get("RAG_INSERT_BATCH", "500"))   # 每批写入 Milvus 的行数
+RAG_MAX_FILE_SIZE = int(_get("RAG_MAX_FILE_SIZE", str(50 * 1024 * 1024)))  # 单文件上限 50MB
+
+# ---- 图片知识库 ----
+RAG_IMAGE_DIR = _get("RAG_IMAGE_DIR", str(BASE_DIR / "uploaded_images"))
+RAG_IMAGE_DB = _get("RAG_IMAGE_DB", str(BASE_DIR / "images.db"))
+RAG_IMAGE_COLLECTION = _get("RAG_IMAGE_COLLECTION", "image_vectors")   # CLIP 图片向量
+RAG_IMAGE_EMBED_MODEL = _get("RAG_IMAGE_EMBED_MODEL", "clip-ViT-B-32")  # 图片/文本多模态模型
+RAG_MAX_IMAGE_ID_LEN = int(_get("RAG_MAX_IMAGE_ID_LEN", "128"))
+# CLIP 余弦相似度有约 0.5 的基线（不相关图片也在 0.5~0.6），展示时按基线归一化
+RAG_IMAGE_COSINE_BASELINE = float(_get("RAG_IMAGE_COSINE_BASELINE", "0.5"))
+RAG_IMAGE_MIN_COSINE = float(_get("RAG_IMAGE_MIN_COSINE", "0.55"))
+# 文字搜图（检索 DeepSeek 生成的图片描述）：文本-文本余弦单独一套基线与阈值。
+# 描述与 query 都走 documents 的同一个文本模型（MiniLM），0.2 → 0%，0.8 及以上 → 100%，
+# 低于 0.3 的命中丢弃（可用请求参数 min_cosine 覆盖）。
+RAG_IMAGE_TEXT_COSINE_BASELINE = float(_get("RAG_IMAGE_TEXT_COSINE_BASELINE", "0.2"))
+RAG_IMAGE_TEXT_COSINE_TOP = float(_get("RAG_IMAGE_TEXT_COSINE_TOP", "0.8"))
+RAG_IMAGE_TEXT_MIN_COSINE = float(_get("RAG_IMAGE_TEXT_MIN_COSINE", "0.3"))
+
+# ---- 图片描述：直接走 DeepSeek 看图（与「记一笔」拍照识别共用密钥/网关）----
+# 不再需要本地 torch/transformers 模型；模型名默认沿用账单看图的视觉模型。
+RAG_CAPTION_COLLECTION = _get("RAG_CAPTION_COLLECTION", "image_captions")
+RAG_CAPTION_MODEL = _get("RAG_CAPTION_MODEL", DEEPSEEK_VISION_MODEL)
+RAG_CAPTION_TIMEOUT = float(_get("RAG_CAPTION_TIMEOUT", "20"))
+
+# Hugging Face 镜像（向量模型下载用；HF_ENDPOINT 优先，其次 RAG_HF_ENDPOINT）
+# 必须在 sentence-transformers 首次 import 之前设置 —— config 在 app 启动最早期导入。
+if not os.environ.get("HF_ENDPOINT"):
+    os.environ["HF_ENDPOINT"] = (
+        os.environ.get("RAG_HF_ENDPOINT") or "https://hf-mirror.com"
+    )

@@ -7,6 +7,8 @@
 - RecognitionNotConfiguredError → 503（没配腾讯云密钥 → **语音**记账不可用）
 - BillVisionNotConfiguredError  → 503（没配 DeepSeek 密钥或关了拍照识别 → **图片**不可用）
 - BillUpstreamError        → 502（识别上游调用失败，文案已翻译成用户能看懂的话）
+- RagError                 → 400/404/413/500/503（RAG 文档与图片检索，自 learnai 合并；
+  响应体保持 learnai 的 `{"error": ...}` 形状，而不是 `{"detail": ...}`）
 """
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -76,8 +78,32 @@ class BillUpstreamError(AiError):
         self.detail = detail
 
 
+class RagError(AiError):
+    """RAG 业务异常（自 learnai 合并）。
+
+    状态码由抛出处决定（400 入参 / 404 图片不存在 / 413 文件过大 / 500 内部失败 /
+    503 依赖未安装）。响应体沿用 learnai 的 `{"error": ...}` —— 教程里的前端
+    （learnai/docs/image-vector-search-tutorial.md）按这个字段读取错误信息。
+    """
+
+    status_code = 400
+
+    def __init__(self, detail: str, status_code: int = 400, extra: dict | None = None):
+        super().__init__(detail)
+        self.detail = detail
+        self.status_code = status_code
+        # 附加字段（learnai 的部分错误响应带 id 等附加信息，如 {"error":..., "id":...}）
+        self.extra = extra or {}
+
+
 async def _ai_error_handler(request: Request, exc: AiError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+async def _rag_error_handler(request: Request, exc: RagError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code, content={"error": exc.detail, **exc.extra}
+    )
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -88,4 +114,5 @@ def register_exception_handlers(app: FastAPI) -> None:
     """
     app.add_exception_handler(InvalidInternalKeyError, _ai_error_handler)
     app.add_exception_handler(UserDisabledError, _ai_error_handler)
+    app.add_exception_handler(RagError, _rag_error_handler)
     app.add_exception_handler(AiError, _ai_error_handler)

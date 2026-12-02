@@ -1,0 +1,27 @@
+{
+  "active_wal_number": 6,
+  "current_seq": 6,
+  "index_specs": {
+    "vector": {
+      "build_params": {},
+      "field_name": "vector",
+      "index_type": "AUTOINDEX",
+      "metric_type": "COSINE",
+      "search_params": {}
+    }
+  },
+  "manifest_format_version": 2,
+  "partitions": {
+    "_default": {
+      "data_files": [
+        "data/data_000001_000005.parquet",
+        "data/data_000006_000006.parquet"
+      ],
+      "delta_files": [
+        "delta/delta_000003_000003.parquet"
+      ]
+    }
+  },
+  "schema_version": 1,
+  "version": 7
+}

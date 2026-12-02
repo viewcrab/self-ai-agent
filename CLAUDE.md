@@ -34,6 +34,7 @@
     │   └── endpoints/
     │       ├── chat.py         # POST /aiapi/ai/chat
     │       ├── bill.py         # POST /aiapi/bill/parse-image|parse-voice
+    │       ├── rag.py          # POST /upload、/search、/images/*、GET /rag/health
     │       └── system.py       # GET /health
     ├── agent/                  # Agent 核心逻辑（与 API 无关）
     │   ├── graph.py            # LangGraph 状态图接线 + 执行入口
@@ -47,16 +48,25 @@
     ├── models/                 # 表结构 dataclass（仅类型提示）
     └── services/               # 业务服务层（数据库 + 外部 API）
         ├── billing_repo.py     # MySQL 聚合查询
-        └── bill/               # 账单识别领域（解析 / ASR / 看图 / 编排）
+        ├── bill/               # 账单识别领域（解析 / ASR / 看图 / 编排）
+        └── rag/                # RAG 知识库（自 learnai/app.py 合并）
+            ├── milvus.py       # Milvus Lite 客户端 + 三个集合
+            ├── embeddings.py   # 文档向量模型 + CLIP 单例
+            ├── documents.py    # 文档解析 / 切分 / 写入 / 检索
+            ├── images.py       # 图片 SQLite 元数据 + 以图搜图 / 文字搜图
+            └── captions.py     # 图片描述（直接调用 DeepSeek 看图模型）
     ```
 
     ### 1. 入口层 (`main.py`)
   
     | 路由                        | 功能                          |
     | :-------------------------- | :---------------------------- |
-    | `POST /api/ai/chat`         | 对话主入口（流式响应）        |
-    | `POST /api/bill/parse-image`| 账单图片识别 → 预填字段（见 6） |
-    | `POST /api/bill/parse-voice`| 记账语音识别 → 预填字段（见 6） |
+    | `POST /aiapi/ai/chat`       | 对话主入口（流式响应）        |
+    | `POST /aiapi/bill/parse-image`| 账单图片识别 → 预填字段（见 6） |
+    | `POST /aiapi/bill/parse-voice`| 记账语音识别 → 预填字段（见 6） |
+    | `POST /upload`、`POST /search` | RAG 文档上传 / 检索（见 9）    |
+    | `POST /images/*`、`GET /images` | RAG 图片知识库（见 9）        |
+    | `GET /rag/health`           | RAG 状态（分块数量 / 模型维度） |
     | `GET /health`               | 健康检查                      |
   
     ### 2. 依赖层 (`api/deps.py` + `dependencies.py`)
@@ -184,6 +194,37 @@
     - 铁律：label 必须原样使用工具返回值（`allowedLabels` 白名单约束）
     - `replyText` 必须一字不改直接输出
   
+    ### 9. RAG 知识库 (`services/rag/`，自 learnai/app.py 合并)
+  
+    两套能力，都托管在本地 Milvus Lite（`milvus_demo.db`），**重依赖全部懒加载**：
+    没装 pymilvus / sentence-transformers / torch 不影响 AI 对话与账单识别启动，
+    只让对应接口返回 503。接口路径与 learnai 完全一致（教程前端可直接复用），
+    唯一的改名是 `GET /health` → `GET /rag/health`（根路径 /health 已被占用）。
+  
+    | 能力 | 接口 | 说明 |
+    | :--- | :--- | :--- |
+    | 文档入库 | `POST /upload` | PDF / DOCX / TXT → 512 字符切分 → 多语言 MiniLM 向量 → `documents` 集合；同名默认先删后插（`replace=false` 保留） |
+    | 文档检索 | `POST /search` | 余弦相似度 top_k（1~50），返回 chunk 文本与来源 |
+    | 图片入库 | `POST /images` | 绑定用户 id（同 id 替换）；文件存 `uploaded_images/`，元数据进 SQLite `images.db`，CLIP 向量进 `image_vectors`，DeepSeek 描述进 `image_captions` |
+    | id 查询 | `POST /images/search` | 精确查询图片记录 |
+    | 以图搜图 | `POST /images/search-by-image` | CLIP 向量相似度；score 按 0.5 基线归一化；兼容旧 dHash（hash/threshold） |
+    | 文字搜图 | `POST /images/search-by-text` | **检索 DeepSeek 生成的图片描述**（文本 embedding，与 documents 同模型）；0.2→0%、0.8→100%，默认丢弃 <0.3 的命中 |
+    | 重建 | `POST /images/reindex`、`/images/reindex-captions` | 重建 CLIP 向量 / 用 DeepSeek 看图重新生成描述 |
+    | 列表 / 文件 | `GET /images?limit=`、`GET /images/{id}/file` | 最近入库 / 读取原图 |
+    | 状态 | `GET /rag/health` | 文档分块数量、模型与维度 |
+  
+    **关键约定**：
+  
+    - 错误响应体是 `{"error": ...}`（不是 `{"detail": ...}`），由 `RagError` 处理器统一输出；
+      400 入参 / 404 图片不存在 / 413 文件过大（50MB）/ 500 内部失败 / 503 依赖未安装
+    - 图片描述失败**不阻断入库**：返回 `caption_error`，可稍后调 `reindex-captions` 补齐
+    - 文字搜图 = **搜描述**：query 与 DeepSeek 描述走同一文本模型（与 documents 共用），
+      检索 `image_captions`；以图搜图仍走 CLIP（`image_vectors`）
+    - 从 learnai 迁移的旧 `image_captions` 是 CLIP 512 维，与新文本模型维度不兼容：
+      代码会给出明确提示，删除该集合后重跑 `reindex-captions` 即可
+    - `main.py` 的 lifespan 启动时会给历史图片回填 dHash（Pillow 不可用则跳过）
+    - 这条线路由**不要求 X-User-*** 转发头（沿用 learnai 的开放设计），与 AI/账单链路的鉴权相互独立
+  
     ------
   
     ## 四、配置项 (`config.py`)
@@ -201,6 +242,16 @@
     | `TENCENT_ASR_ENGINE`  | 一句话识别引擎（默认 16k_zh）               |
     | `BILL_LLM_FALLBACK`   | **语音**转写是否交给 DeepSeek 抽字段（默认开；置 0 退回纯规则） |
     | `BILL_VISION_ENABLED` | **拍照**开关（默认开；置 0 = 该接口 503，拍照没有规则兜底） |
+    | `RAG_DB_PATH`         | Milvus Lite 数据文件（默认 ai-agent/milvus_demo.db）          |
+    | `RAG_EMBED_MODEL`     | 文档向量模型（默认 paraphrase-multilingual-MiniLM-L12-v2）    |
+    | `RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` | 切分长度（512）/ 重叠（0）                    |
+    | `RAG_MAX_FILE_SIZE`   | 单文件上限（默认 50MB，文档与图片共用）                        |
+    | `RAG_IMAGE_DIR` / `RAG_IMAGE_DB` | 图片文件目录 / SQLite 元数据库                     |
+    | `RAG_IMAGE_MIN_COSINE` / `RAG_IMAGE_COSINE_BASELINE` | 以图搜图阈值 / 归一化基线    |
+    | `RAG_IMAGE_TEXT_MIN_COSINE` | 文字搜描述的最小余弦（默认 0.3）                         |
+    | `RAG_CAPTION_MODEL`   | 图片描述模型（默认沿用 `DEEPSEEK_VISION_MODEL`）              |
+    | `RAG_CAPTION_TIMEOUT` | 描述请求超时（默认 20s，不重试）                              |
+    | `HF_ENDPOINT` / `RAG_HF_ENDPOINT` | Hugging Face 镜像（默认 hf-mirror.com）            |
   
     ------
   
@@ -274,3 +325,7 @@
     | 语音退回纯规则       | `.env` 的 `BILL_LLM_FALLBACK=0`（不影响拍照识别）             |
     | 停用拍照识别         | `.env` 的 `BILL_VISION_ENABLED=0`（该接口 503）               |
     | 改识别错误文案/上限  | `services/bill/service.py`（上限与 nestjs 常量需同步）         |
+    | 改 RAG 切分/入库     | `services/rag/documents.py`（`chunk_text` / `upload_document`）|
+    | 改以图搜图阈值       | `.env` 的 `RAG_IMAGE_MIN_COSINE` / `RAG_IMAGE_COSINE_BASELINE` |
+    | 改图片描述模型       | `.env` 的 `RAG_CAPTION_MODEL`（默认沿用 `DEEPSEEK_VISION_MODEL`）|
+    | 改 RAG 错误文案      | `services/rag/*`（抛 `RagError`，响应体是 `{"error": ...}`）   |
